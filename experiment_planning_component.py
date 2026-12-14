@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import json
+import math
 import os
-from typing import Any, Callable, Literal, Optional
+import re
+from collections import Counter
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable, Literal, Optional, Protocol, Sequence
 from dotenv import load_dotenv
 
 from pydantic import BaseModel, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
+
+from system_settings import load_prompt
 
 
 # --------------------------------------------------------------------------- #
@@ -28,6 +34,7 @@ class ComponentSpec(BaseModel):
 
 
 SUBPLAN = "subplan"  # reserved component name for recursive decomposition
+VISUALIZATION = "visualization"
 
 # The reserved external key every plan is guaranteed to receive at run time.
 QUERY_INPUT = "query"
@@ -86,18 +93,52 @@ def default_registry() -> dict[str, ComponentSpec]:
             limitations="Analyses numbers; does not compute them or write prose answers.",
         ),
         ComponentSpec(
+            name=VISUALIZATION,
+            purpose=(
+                "Design figures that make the answer to the user's question easy to see (leaving out "
+                "bookkeeping such as invalid/skipped counts), then generate and run Python (matplotlib) "
+                "code for them, e.g. a bar chart of a distribution or the same measure compared across "
+                "languages. Use only when a figure adds clarity beyond a small table. A plan may have "
+                "several visualization steps (e.g. one per language branch)."
+            ),
+            inputs=(
+                "The user query plus the raw execution results to plot (and optionally the analysed "
+                "findings and the operationalized spec, for labels)."
+            ),
+            produces=(
+                "A figure set: image files saved in the experiment directory, each with a path, "
+                "title and caption, for answer_summarization to embed."
+            ),
+            limitations=(
+                "Plots only numbers present in its inputs; does not read treebanks, compute new "
+                "statistics, or interpret results. Not for single-number answers."
+            ),
+        ),
+        ComponentSpec(
             name="answer_summarization",
             purpose="Write the final natural-language answer for the user.",
             inputs=(
                 "Analysed findings, the original query, and the stated assumptions; "
                 "ideally also the operationalized spec, selected treebanks and generated code "
-                "(for the Method section) and the raw execution results (for example sentences)."
+                "(for the Method section), the raw execution results (for example sentences) "
+                "and the figures of a visualization step, if any."
             ),
             produces=(
                 "A grounded, readable Markdown answer with sections: Short answer, Explanation, "
-                "Corpus evidence (with a small table where possible), and optionally Method and Further reading."
+                "Corpus evidence (with a small table and/or embedded figures where possible), and optionally "
+                "Method and Further reading."
             ),
             limitations="Must not introduce claims unsupported by prior steps.",
+        ),
+        ComponentSpec(
+            name="further_reading",
+            purpose=(
+                "Retrieve references relevant to the studied phenomenon from a database of verified "
+                "references (semantic search)."
+            ),
+            inputs="The original query and, ideally, the operationalized spec.",
+            produces="A ranked list of verified references (author, title, summary, similarity score).",
+            limitations="Only returns database entries; does not write prose or invent references.",
         ),
         ComponentSpec(
             name="clarification",
@@ -278,6 +319,89 @@ class PlanStep(BaseModel):
         return [o.name for o in self.outputs]
 
 
+def _upstream_ids(steps: list[PlanStep], producer_of: dict[str, str], step_id: str) -> set[str]:
+    """Ids of every step (transitively) feeding `step_id` within one scope."""
+    by_id = {s.id: s for s in steps}
+    seen, todo = set(), [step_id]
+    while todo:
+        cur = by_id.get(todo.pop())
+        if cur is None:
+            continue
+        for v in cur.variable_inputs():
+            dep = producer_of.get(v)
+            if dep and dep not in seen and dep != cur.id:
+                seen.add(dep)
+                todo.append(dep)
+    return seen
+
+
+def _wire_visualization_into_summary(steps: list[PlanStep], producer_of: dict[str, str]) -> None:
+    """Make sure the final answer consumes every visualization step's figures.
+
+    A figure set nobody reads is wasted work, and the planner sometimes forgets
+    the binding. If an answer_summarization step consumes no output of a
+    visualization step in the same scope, bind that step's first output (unless
+    that would create a cycle). Idempotent; noted in the rationale.
+    """
+    viz_steps = [s for s in steps if s.component == VISUALIZATION and s.outputs]
+    if not viz_steps:
+        return
+    for step in steps:
+        if step.component != "answer_summarization":
+            continue
+        consumed = set(step.variable_inputs())
+        added = []
+        for viz in viz_steps:
+            if consumed & set(viz.output_names()):
+                continue
+            if step.id in _upstream_ids(steps, producer_of, viz.id):  # would be a cycle
+                continue
+            out = viz.outputs[0]
+            params = {b.param for b in step.inputs}
+            param = "figures" if "figures" not in params else f"figures_{viz.id}"
+            step.inputs.append(InputBinding(param=param, source="variable", variable=out.name))
+            added.append(f"'{out.name}' from step '{viz.id}'")
+        if added:
+            note = f"[auto-wired: consumes {', '.join(added)} so the answer can embed the figures]"
+            step.rationale = f"{step.rationale} {note}" if step.rationale else note
+
+
+def _wire_code_generation_data(steps: list[PlanStep], producer_of: dict[str, str]) -> None:
+    """Make sure every code_generation step consumes the selected treebanks.
+
+    code_generation test-runs its code on the treebanks, so it needs the
+    dataset_selection output -- and the dependency that orders it after
+    dataset_selection. If a code_generation step consumes no variable produced by
+    a dataset_selection step of the same scope, bind the output(s) of every such
+    step (unless that would create a cycle). Idempotent; noted in the rationale.
+    """
+    selectors = [s for s in steps if s.component == "dataset_selection" and s.outputs]
+    if not selectors:
+        return
+
+    def upstream(step_id: str) -> set[str]:
+        return _upstream_ids(steps, producer_of, step_id)
+
+    selector_ids = {s.id for s in selectors}
+    for step in steps:
+        if step.component != "code_generation":
+            continue
+        if any(producer_of.get(v) in selector_ids for v in step.variable_inputs()):
+            continue
+        added = []
+        for sel in selectors:
+            if step.id in upstream(sel.id):  # sel already depends on this step: would be a cycle
+                continue
+            out = next((o for o in sel.outputs if "treebank" in f"{o.type} {o.name}".lower()), sel.outputs[0])
+            params = {b.param for b in step.inputs}
+            param = "treebanks" if "treebanks" not in params else f"treebanks_{sel.id}"
+            step.inputs.append(InputBinding(param=param, source="variable", variable=out.name))
+            added.append(f"'{out.name}' from step '{sel.id}'")
+        if added:
+            note = f"[auto-wired: consumes {', '.join(added)} so the code can be tested on the data]"
+            step.rationale = f"{step.rationale} {note}" if step.rationale else note
+
+
 class ExperimentPlan(BaseModel):
     query: str
     interpretation: str = Field(..., description="The query restated as a precise goal.")
@@ -304,6 +428,9 @@ class ExperimentPlan(BaseModel):
         for s in self.steps:
             for name in s.output_names():
                 producer_of.setdefault(name, s.id)  # first writer wins locally
+
+        _wire_code_generation_data(self.steps, producer_of)
+        _wire_visualization_into_summary(self.steps, producer_of)
 
         for s in self.steps:
             derived = {
@@ -641,65 +768,630 @@ def _render_binding(b: InputBinding) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# 4. The planner: the single LLM touch-point (mirascope v2).
+# 4. In-context learning (ICL) examples for the planner.
+#
+# Worked examples ("query -> good plan") are injected into the planner prompt.
+# All sources sit behind one tiny interface, `ExampleProvider`:
+#   * StaticExampleProvider    -- a fixed, hand-curated set of good-practice plans;
+#   * RetrievalExampleProvider -- retrieval-augmented: choose the k examples from a
+#                                 (possibly large) pool most similar to the task;
+#   * CompositeExampleProvider -- chain providers, e.g. 1 pinned + 2 retrieved.
+#
+# Every example carries a `scope`: top-level plans ("plan") and sub-plan fragments
+# ("subplan") obey different rules (e.g. only top-level plans end in
+# answer_summarization), so they are never mixed up in the prompt.
 # --------------------------------------------------------------------------- #
-_SYSTEM = """\
-You are the experiment-planning component of a grammatical-analysis agent that
-answers queries using Universal Dependencies (UD) treebanks. Given a query, you
-produce a PLAN: a small directed acyclic graph of COARSE, actionable steps, each
-assigned to exactly one available executor component.
+ExampleScope = Literal["plan", "subplan", "any"]
 
-Rules for a good plan:
-1. Every step's `component` MUST be one of the available components listed below.
-   Never invent capabilities.
-2. Steps are COARSE: aim for 4-8 steps total. A step is one unit a single
-   component can execute end-to-end. Do not emit micro-steps.
-3. Almost always begin by OPERATIONALIZING the query -- translating fuzzy
-   linguistic notions (e.g. "word order", "agreement", "case syncretism") into
-   precise, measurable definitions over UD layers (UPOS, FEATS, DEPREL, HEAD).
-4. For comparisons, make the comparison structure explicit: define dimensions,
-   compute per item (e.g. per language) -- these branches can be parallel and
-   share no dependency -- then analyse and compare. Only perform comparisons when asked in the query.
-5. DATA FLOW. Wire steps together with named variables, NOT step ids:
-   - Each step lists `outputs`: the named variables it writes to memory (unique,
-     snake_case names, each with a coarse `type`).
-   - Each step lists `inputs`: for every value it consumes, a binding with a
-     `source`:
-       * "variable": read an earlier step's output. Set `variable` to that
-         output's name. (This is how results flow between steps.)
-       * "external": read a value supplied when the plan runs. Set `key`. The
-         user's question is ALWAYS available as external key "query" -- the first
-         step (operationalize) should read it this way, since there is no earlier
-         step to take it from.
-       * "const": a literal carried in the plan. Set `value` (e.g. a fixed list
-         of target languages).
-   - Do NOT emit `depends_on`; ordering is inferred from your variable inputs.
-   - Put static knobs (not data) in `parameters`; put anything that flows as data
-     in `inputs`.
-6. Resolve under-specification by STATING ASSUMPTIONS rather than asking the
-   user. Unless specified, assume that the query is not interested in all the details, but rather the general scenario.
-   Only use `clarification` when a wrong guess would be costly. List genuine uncertainties in `open_questions`.
-7. Finish with an `answer_summarization` step that nothing else depends on
-   (unless you are expanding a sub-problem, in which case finish with the step
-   that yields the required output). It typically consumes the analysis findings
-   (variable) and the original "query" (external), and should also consume the
-   generated code and the raw execution results (variables) so it can describe the
-   method and quote example sentences.
-8. Be data-scheme aware: cross-language comparisons are confounded by annotation
-   differences, genre, and corpus size -- ensure the analysis step accounts for it.
-9. DECOMPOSITION (`subplan`): use it ONLY when a single step is itself a
-   non-trivial, multi-step sub-problem that deserves its own plan. It is a
-   POSITIVE choice, never a way to avoid deciding. If you are merely unsure which
-   component fits a step, DO NOT use `subplan` -- pick the closest concrete
-   component, or, if the agent genuinely lacks the needed capability, say so in
-   `open_questions` (or use `clarification`). Most plans need no `subplan` at all.
-   A subplan step still declares `inputs` (the outside variables its sub-plan may
-   read) and `outputs` (the variables its sub-plan must ultimately produce).
-{feedback}
-Available components:
-{registry}
 
-Return a plan for the task below."""
+class PlanExample(BaseModel):
+    """One worked example: a task and a plan that solves it well."""
+
+    query: str = Field(
+        "",
+        description="The task the plan answers (defaults to `plan.query`). Used for retrieval.",
+    )
+    plan: ExperimentPlan
+    notes: list[str] = Field(
+        default_factory=list,
+        description="Short good-practice commentary, rendered as 'Why this plan is good'.",
+    )
+    scope: ExampleScope = Field(
+        "plan",
+        description="'plan' (top-level), 'subplan' (sub-plan fragment) or 'any'.",
+    )
+    tags: list[str] = Field(
+        default_factory=list,
+        description="Free-form labels (e.g. 'comparison', 'morphology'); also indexed for retrieval.",
+    )
+    source: Optional[str] = Field(None, description="Provenance, e.g. a run directory.")
+
+    @model_validator(mode="after")
+    def _default_query(self) -> "PlanExample":
+        if not self.query:
+            self.query = self.plan.query
+        return self
+
+
+@dataclass(frozen=True)
+class RetrievedExample:
+    """An example selected for the prompt, plus its similarity (None if not retrieved)."""
+
+    example: PlanExample
+    score: Optional[float] = None
+
+
+ExampleFilter = Callable[[PlanExample], bool]
+
+
+class ExampleProvider(Protocol):
+    """Anything that can pick in-context examples for a task.
+
+    `text` is the retrieval text (the query for top-level plans, the step's title +
+    description for sub-plans). `accept` is a planner-supplied filter (e.g. "uses
+    only components in the current registry view") that providers apply BEFORE
+    truncating to k, so filtered-out examples do not cost a slot.
+    Results are ordered most-relevant first.
+    """
+
+    def get_examples(
+        self, text: str, *, scope: ExampleScope, accept: Optional[ExampleFilter] = None
+    ) -> list[RetrievedExample]: ...
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def _eligible(ex: PlanExample, scope: ExampleScope, accept: Optional[ExampleFilter]) -> bool:
+    if scope != "any" and ex.scope not in (scope, "any"):
+        return False
+    return accept is None or accept(ex)
+
+
+class StaticExampleProvider:
+    """Manually defined examples, always shown (in order), optionally capped at k."""
+
+    def __init__(self, examples: Iterable[PlanExample], k: Optional[int] = None) -> None:
+        self.examples = list(examples)
+        self.k = k
+
+    def get_examples(
+        self, text: str, *, scope: ExampleScope, accept: Optional[ExampleFilter] = None
+    ) -> list[RetrievedExample]:
+        hits = [RetrievedExample(ex) for ex in self.examples if _eligible(ex, scope, accept)]
+        return hits if self.k is None else hits[: self.k]
+
+
+# ---- Retrieval backends ---------------------------------------------------- #
+# An embedder maps a batch of texts to dense vectors, e.g. `openai_embedder()` or
+# `lambda ts: SentenceTransformer(...).encode(ts)`. With no embedder we fall back
+# to a dependency-free TF-IDF index, which is good enough for small pools.
+Embedder = Callable[[list[str]], Sequence[Sequence[float]]]
+
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_STOPWORDS = frozenset(
+    "a an the of in on at to for and or is are be been what which how does do did "
+    "with by from as that this it its than vs versus there their language languages".split()
+)
+
+
+def _tokens(text: str) -> list[str]:
+    toks = [t for t in _TOKEN_RE.findall(text.lower()) if t not in _STOPWORDS]
+    return toks + [f"{a}_{b}" for a, b in zip(toks, toks[1:])]  # unigrams + bigrams
+
+
+class _TfidfIndex:
+    def __init__(self, texts: list[str]) -> None:
+        docs = [Counter(_tokens(t)) for t in texts]
+        n = len(docs)
+        df = Counter(tok for d in docs for tok in d)
+        self.idf = {tok: math.log((1 + n) / (1 + c)) + 1.0 for tok, c in df.items()}
+        self.vecs = [self._weigh(d) for d in docs]
+
+    def _weigh(self, counts: Counter) -> dict[str, float]:
+        vec = {t: (1 + math.log(c)) * self.idf[t] for t, c in counts.items() if t in self.idf}
+        norm = math.sqrt(sum(v * v for v in vec.values())) or 1.0
+        return {t: v / norm for t, v in vec.items()}
+
+    def scores(self, text: str) -> list[float]:
+        q = self._weigh(Counter(_tokens(text)))
+        return [sum(w * d.get(t, 0.0) for t, w in q.items()) for d in self.vecs]
+
+
+def _unit(v: Sequence[float]) -> list[float]:
+    v = [float(x) for x in v]
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v]
+
+
+class _DenseIndex:
+    def __init__(self, texts: list[str], embed: Embedder) -> None:
+        self.embed = embed
+        self.vecs = [_unit(v) for v in embed(texts)]
+
+    def scores(self, text: str) -> list[float]:
+        q = _unit(self.embed([text])[0])
+        return [sum(a * b for a, b in zip(q, v)) for v in self.vecs]
+
+
+def openai_embedder(model: str = "text-embedding-3-small") -> Embedder:
+    """Dense embedder backed by the OpenAI embeddings API (client created lazily)."""
+    state: dict[str, Any] = {}
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        if "client" not in state:
+            from openai import OpenAI
+
+            state["client"] = OpenAI()
+        resp = state["client"].embeddings.create(model=model, input=texts)
+        return [d.embedding for d in resp.data]
+
+    return embed
+
+
+def _default_index_text(ex: PlanExample) -> str:
+    return "\n".join([ex.query, ex.plan.interpretation, " ".join(ex.tags)])
+
+
+class RetrievalExampleProvider:
+    """Retrieval-augmented example selection over a pool of :class:`PlanExample`.
+
+    Parameters
+    ----------
+    examples:
+        The pool (hand-written examples, past runs via :func:`load_examples_from_runs`,
+        a JSONL file via :func:`load_examples`, or any mix).
+    k:
+        How many examples to return.
+    embed:
+        Optional dense embedder; TF-IDF (unigrams + bigrams) is used if omitted.
+        The pool is embedded once, lazily, and re-embedded only after :meth:`add`.
+    min_score:
+        Drop examples below this cosine similarity (an irrelevant example can hurt
+        more than no example). None keeps the top-k regardless.
+    exclude_exact_query:
+        Never return an example whose query equals the task. Essential when the
+        pool contains past runs and you evaluate on the same queries (leakage).
+    """
+
+    def __init__(
+        self,
+        examples: Iterable[PlanExample],
+        k: int = 2,
+        *,
+        embed: Optional[Embedder] = None,
+        min_score: Optional[float] = None,
+        exclude_exact_query: bool = True,
+        index_text: Callable[[PlanExample], str] = _default_index_text,
+    ) -> None:
+        self.examples = list(examples)
+        self.k = k
+        self.embed = embed
+        self.min_score = min_score
+        self.exclude_exact_query = exclude_exact_query
+        self.index_text = index_text
+        self._index: Optional[_TfidfIndex | _DenseIndex] = None
+
+    def add(self, examples: Iterable[PlanExample]) -> None:
+        self.examples.extend(examples)
+        self._index = None  # rebuild lazily
+
+    def _get_index(self) -> _TfidfIndex | _DenseIndex:
+        if self._index is None:
+            texts = [self.index_text(ex) for ex in self.examples]
+            self._index = _DenseIndex(texts, self.embed) if self.embed else _TfidfIndex(texts)
+        return self._index
+
+    def get_examples(
+        self, text: str, *, scope: ExampleScope, accept: Optional[ExampleFilter] = None
+    ) -> list[RetrievedExample]:
+        if not self.examples or self.k <= 0:
+            return []
+        scores = self._get_index().scores(text)
+        task = _norm(text)
+        out: list[RetrievedExample] = []
+        for i in sorted(range(len(self.examples)), key=lambda j: scores[j], reverse=True):
+            if self.min_score is not None and scores[i] < self.min_score:
+                break
+            ex = self.examples[i]
+            if self.exclude_exact_query and _norm(ex.query) == task:
+                continue
+            if not _eligible(ex, scope, accept):
+                continue
+            out.append(RetrievedExample(ex, float(scores[i])))
+            if len(out) >= self.k:
+                break
+        return out
+
+
+class CompositeExampleProvider:
+    """Chain providers (e.g. pinned manual examples first, then retrieved ones).
+
+    Later providers never return an example an earlier one already chose, so a
+    retriever fills its k slots with genuinely new examples.
+    """
+
+    def __init__(self, providers: Iterable[ExampleProvider], k: Optional[int] = None) -> None:
+        self.providers = list(providers)
+        self.k = k
+
+    def get_examples(
+        self, text: str, *, scope: ExampleScope, accept: Optional[ExampleFilter] = None
+    ) -> list[RetrievedExample]:
+        seen: set[str] = set()
+        out: list[RetrievedExample] = []
+
+        def fresh(ex: PlanExample) -> bool:
+            return _norm(ex.query) not in seen and (accept is None or accept(ex))
+
+        for p in self.providers:
+            for hit in p.get_examples(text, scope=scope, accept=fresh):
+                seen.add(_norm(hit.example.query))
+                out.append(hit)
+        return out if self.k is None else out[: self.k]
+
+
+# ---- Validation, rendering, persistence ------------------------------------ #
+def plan_components(plan: ExperimentPlan) -> set[str]:
+    """Components used by a plan's own (top-level) steps."""
+    return {s.component for s in plan.steps}
+
+
+def validate_example(
+    ex: PlanExample,
+    registry: dict[str, ComponentSpec],
+    *,
+    external_inputs: frozenset[str] = frozenset({QUERY_INPUT}),
+) -> list[str]:
+    """Check an example against the same per-scope rules the planner's own output
+    must pass (a bad example teaches bad habits). Empty list == usable."""
+    if ex.scope == "subplan":
+        # A fragment's inherited inputs are unknown here, so check structure only.
+        return validate_plan(ex.plan, registry, require_summarization=False)
+    return validate_plan(ex.plan, registry) + validate_dataflow(
+        ex.plan, allowed_external=external_inputs
+    )
+
+
+# Fields the LLM never generates (hidden from its schema); keep them out of examples.
+_HIDDEN_STEP_FIELDS = {"produces", "depends_on", "subplan"}
+
+
+def render_example_plan(plan: ExperimentPlan, fmt: Literal["json", "text"] = "json") -> str:
+    """Render a plan as the planner should emit it: JSON in the LLM-facing schema
+    (default; best for format adherence) or the compact human view (cheaper)."""
+    if fmt == "text":
+        return render_plan(plan)
+    data = plan.model_dump(
+        mode="json",
+        exclude_none=True,
+        exclude={"steps": {"__all__": _HIDDEN_STEP_FIELDS}},
+    )
+    return json.dumps(data, indent=1, ensure_ascii=False)
+
+
+def render_examples(hits: list[RetrievedExample], fmt: Literal["json", "text"] = "json") -> str:
+    """Prompt block for the selected examples ('' when there are none)."""
+    if not hits:
+        return ""
+    parts = [
+        "\nWORKED EXAMPLES of good plans for OTHER queries. They illustrate good "
+        "practice (granularity, data flow, comparison structure, what the final "
+        "answer consumes). Reuse their patterns where they fit, but derive the "
+        "content (phenomenon, languages, assumptions) from YOUR task, and never "
+        "reference their variables -- they do not exist in your plan."
+    ]
+    # Providers return best-first; show the most relevant example LAST, i.e. nearest
+    # to the task, where it has the most influence.
+    for n, hit in enumerate(reversed(hits), 1):
+        ex = hit.example
+        block = [f"### Example {n}", f"Query: {ex.query}"]
+        if ex.notes:
+            block.append("Why this plan is good:")
+            block += [f"  - {note}" for note in ex.notes]
+        block.append("Plan:")
+        block.append(render_example_plan(ex.plan, fmt))
+        parts.append("\n".join(block))
+    parts.append("(End of examples.)\n")
+    return "\n\n".join(parts)
+
+
+def save_examples(examples: Iterable[PlanExample], path: str) -> None:
+    """Write examples as JSONL (one example per line)."""
+    with open(path, "w", encoding="utf-8") as f:
+        for ex in examples:
+            print(ex.model_dump_json(), file=f)
+
+
+def load_examples(path: str) -> list[PlanExample]:
+    """Read examples from JSONL, or from a JSON file holding a list of examples."""
+    with open(path, "r", encoding="utf-8") as f:
+        if path.endswith(".jsonl"):
+            return [PlanExample.model_validate_json(line) for line in f if line.strip()]
+        return [PlanExample.model_validate(d) for d in json.load(f)]
+
+
+def load_examples_from_runs(
+    runs_root: str,
+    registry: Optional[dict[str, ComponentSpec]] = None,
+    *,
+    require_marker: Optional[str] = None,
+    notes_file: str = "icl_notes.txt",
+    external_inputs: frozenset[str] = frozenset({QUERY_INPUT}),
+    max_depth: int = 2,
+) -> list[PlanExample]:
+    """Harvest a retrieval pool from past experiment directories.
+
+    Reads every `<runs_root>/<run>/experiment_plan.json` (+ `user_query.txt`) and
+    keeps the plans that pass full validation. Passing validation does not make a
+    plan GOOD, so set `require_marker` (e.g. "icl_approved") to only keep runs you
+    have reviewed and marked with that file. Optional `<run>/<notes_file>` lines
+    become the example's good-practice notes.
+    """
+    registry = registry or default_registry()
+    out: list[PlanExample] = []
+    if not os.path.isdir(runs_root):
+        return out
+    for name in sorted(os.listdir(runs_root)):
+        run = os.path.join(runs_root, name)
+        plan_path = os.path.join(run, "experiment_plan.json")
+        if not os.path.isfile(plan_path):
+            continue
+        if require_marker and not os.path.exists(os.path.join(run, require_marker)):
+            continue
+        try:
+            with open(plan_path, "r", encoding="utf-8") as f:
+                plan = ExperimentPlan.model_validate(json.load(f))
+        except (OSError, ValueError):  # unreadable / schema drift
+            continue
+        if validate_expanded_plan(
+            plan, registry, max_depth=max_depth, external_inputs=external_inputs
+        ):
+            continue
+        query = plan.query
+        query_path = os.path.join(run, "user_query.txt")
+        if os.path.isfile(query_path):
+            with open(query_path, "r", encoding="utf-8") as f:
+                query = f.read().strip() or query
+        notes: list[str] = []
+        notes_path = os.path.join(run, notes_file)
+        if os.path.isfile(notes_path):
+            with open(notes_path, "r", encoding="utf-8") as f:
+                notes = [ln.strip() for ln in f if ln.strip()]
+        out.append(PlanExample(query=query, plan=plan, notes=notes, source=run))
+    return out
+
+
+# ---- Hand-written good-practice examples ----------------------------------- #
+def _var(param: str, name: str) -> InputBinding:
+    return InputBinding(param=param, source="variable", variable=name)
+
+
+def _ext(param: str, key: str = QUERY_INPUT) -> InputBinding:
+    return InputBinding(param=param, source="external", key=key)
+
+
+def _const(param: str, value: Any) -> InputBinding:
+    return InputBinding(param=param, source="const", value=value)
+
+
+def _out(name: str, type_: str, description: str = "") -> OutputVar:
+    return OutputVar(name=name, type=type_, description=description)
+
+
+def default_examples() -> list[PlanExample]:
+    """Manually curated examples of good planning practice.
+
+    One single-language query and one two-language comparison, chosen to cover
+    the patterns the system prompt asks for. Extend/replace for your setting.
+    """
+    single = ExperimentPlan(
+        query="How often are subject pronouns omitted in Italian?",
+        interpretation=(
+            "Estimate the proportion of finite clauses in Italian whose predicate has "
+            "no overt subject dependent (pro-drop rate)."
+        ),
+        assumptions=[
+            "'Subject omission' = a finite verbal predicate with no nsubj, nsubj:pass "
+            "or csubj dependent.",
+            "A single general-domain Italian treebank is representative enough.",
+            "Impersonal and weather verbs are counted but reported separately.",
+        ],
+        open_questions=["Annotation of coordinated verbs sharing one subject may inflate the rate."],
+        steps=[
+            PlanStep(
+                id="op", title="Operationalize subject omission", component="operationalize",
+                description=(
+                    "Define the unit (finite clauses headed by VERB/AUX with VerbForm=Fin) "
+                    "and the measure (share without an overt subject dependent)."
+                ),
+                inputs=[_ext("query")],
+                outputs=[_out("prodrop_spec", "spec", "Definition of the clause unit and the measure.")],
+            ),
+            PlanStep(
+                id="data", title="Select Italian treebank", component="dataset_selection",
+                description="Pick one general-domain Italian UD treebank.",
+                inputs=[_var("spec", "prodrop_spec"), _const("languages", ["it"])],
+                outputs=[_out("treebanks", "treebank_set")],
+            ),
+            PlanStep(
+                id="code", title="Generate counting code", component="code_generation",
+                description=(
+                    "Count finite clauses with and without an overt subject; keep a few "
+                    "example sentence ids for each case."
+                ),
+                inputs=[_var("spec", "prodrop_spec"), _var("treebanks", "treebanks")],
+                outputs=[_out("counting_code", "code")],
+            ),
+            PlanStep(
+                id="run", title="Run counts", component="code_execution",
+                description="Execute the counting code on the selected treebank.",
+                inputs=[_var("code", "counting_code"), _var("treebanks", "treebanks")],
+                outputs=[_out("raw_counts", "table", "Counts plus example sentences.")],
+            ),
+            PlanStep(
+                id="analyse", title="Analyse omission rate", component="result_analysis",
+                description=(
+                    "Compute the omission rate with a confidence interval and flag "
+                    "caveats (genre, corpus size, coordination)."
+                ),
+                inputs=[_var("results", "raw_counts"), _var("spec", "prodrop_spec")],
+                outputs=[_out("findings", "findings")],
+            ),
+            PlanStep(
+                id="reading", title="Find references", component="further_reading",
+                description="Retrieve verified references on pro-drop in Italian.",
+                inputs=[_ext("query"), _var("spec", "prodrop_spec")],
+                outputs=[_out("references", "references")],
+            ),
+            PlanStep(
+                id="answer", title="Write answer", component="answer_summarization",
+                description="Answer with the rate, a small table, example sentences and method.",
+                inputs=[
+                    _ext("query"), _var("findings", "findings"), _var("spec", "prodrop_spec"),
+                    _var("treebanks", "treebanks"), _var("code", "counting_code"),
+                    _var("raw_results", "raw_counts"), _var("references", "references"),
+                ],
+                outputs=[_out("final_answer", "answer")],
+            ),
+        ],
+        expected_deliverable="A short answer giving the Italian subject-omission rate, with evidence.",
+    )
+
+    comparison = ExperimentPlan(
+        query="Do Spanish and German differ in where adjectives are placed relative to nouns?",
+        interpretation=(
+            "Compare the proportion of prenominal vs postnominal attributive adjectives "
+            "(amod dependents of NOUN) in Spanish and German."
+        ),
+        assumptions=[
+            "Only attributive adjectives (DEPREL amod, head UPOS NOUN) are counted; "
+            "predicative adjectives are excluded.",
+            "One general-domain treebank per language.",
+        ],
+        steps=[
+            PlanStep(
+                id="op", title="Operationalize adjective position", component="operationalize",
+                description=(
+                    "Define attributive adjectives over UD and the measure (share placed "
+                    "before vs after the head noun); the comparison dimension is language."
+                ),
+                inputs=[_ext("query")],
+                outputs=[_out("adj_spec", "spec")],
+            ),
+            PlanStep(
+                id="data", title="Select treebanks", component="dataset_selection",
+                description="Pick one comparable general-domain treebank for each language.",
+                inputs=[_var("spec", "adj_spec"), _const("languages", ["es", "de"])],
+                outputs=[_out("treebanks", "treebank_set", "Language code -> treebank.")],
+            ),
+            PlanStep(
+                id="code", title="Generate position-counting code", component="code_generation",
+                description="One script, parameterised by language, counting pre/postnominal amod.",
+                inputs=[_var("spec", "adj_spec"), _var("treebanks", "treebanks")],
+                outputs=[_out("position_code", "code")],
+            ),
+            PlanStep(
+                id="run_es", title="Run counts: Spanish", component="code_execution",
+                description="Execute the script on the Spanish treebank.",
+                inputs=[
+                    _var("code", "position_code"), _var("treebanks", "treebanks"),
+                    _const("language", "es"),
+                ],
+                outputs=[_out("counts_es", "table")],
+            ),
+            PlanStep(
+                id="run_de", title="Run counts: German", component="code_execution",
+                description="Execute the script on the German treebank.",
+                inputs=[
+                    _var("code", "position_code"), _var("treebanks", "treebanks"),
+                    _const("language", "de"),
+                ],
+                outputs=[_out("counts_de", "table")],
+            ),
+            PlanStep(
+                id="analyse", title="Compare languages", component="result_analysis",
+                description=(
+                    "Compare proportions (not raw counts) with a significance test; flag "
+                    "confounds: corpus size, genre, annotation-scheme differences."
+                ),
+                inputs=[
+                    _var("results_es", "counts_es"), _var("results_de", "counts_de"),
+                    _var("spec", "adj_spec"),
+                ],
+                outputs=[_out("comparison_findings", "findings")],
+            ),
+            PlanStep(
+                id="viz", title="Plot adjective position by language", component=VISUALIZATION,
+                description=(
+                    "One grouped bar chart of prenominal vs postnominal shares per language, "
+                    "annotated with raw counts."
+                ),
+                inputs=[
+                    _ext("query"), _var("results_es", "counts_es"), _var("results_de", "counts_de"),
+                    _var("spec", "adj_spec"),
+                ],
+                outputs=[_out("position_figures", "figures", "Saved figure files with captions.")],
+            ),
+            PlanStep(
+                id="reading", title="Find references", component="further_reading",
+                description="Retrieve verified references on adjective placement typology.",
+                inputs=[_ext("query"), _var("spec", "adj_spec")],
+                outputs=[_out("references", "references")],
+            ),
+            PlanStep(
+                id="answer", title="Write answer", component="answer_summarization",
+                description="Answer with a per-language table, the figure, examples, method and caveats.",
+                inputs=[
+                    _ext("query"), _var("findings", "comparison_findings"),
+                    _var("spec", "adj_spec"), _var("treebanks", "treebanks"),
+                    _var("code", "position_code"), _var("raw_results_es", "counts_es"),
+                    _var("raw_results_de", "counts_de"), _var("figures", "position_figures"),
+                    _var("references", "references"),
+                ],
+                outputs=[_out("final_answer", "answer")],
+            ),
+        ],
+        expected_deliverable="A comparison of adjective placement in Spanish and German, with evidence.",
+    )
+
+    return [
+        PlanExample(
+            plan=single,
+            tags=["single-language", "morphosyntax", "frequency"],
+            notes=[
+                "Single-language query, so no comparison branches are introduced.",
+                "Operationalizes first; the spec then feeds every downstream step.",
+                "Resolves vagueness through stated assumptions instead of `clarification`.",
+                "No `visualization` step: one rate is stated more clearly in a sentence and a small table.",
+                "The answer consumes code and raw results (for Method and examples) and "
+                "takes references only from further_reading.",
+            ],
+        ),
+        PlanExample(
+            plan=comparison,
+            tags=["comparison", "word-order", "two-languages"],
+            notes=[
+                "One shared code_generation step; languages are passed as const inputs.",
+                "Per-language code_execution branches share no dependency, so they run in parallel.",
+                "The analysis compares proportions and explicitly accounts for confounds.",
+                "ONE `visualization` step reading both languages: the point of the figure is the "
+                "side-by-side contrast of the same two categories. (Per-language visualization steps "
+                "would suit queries where each language's distribution matters on its own.)",
+                "The visualization reads the query, so it plots what answers the question; the answer "
+                "consumes its figures.",
+                "9 coarse steps, no `subplan`: nothing here is a genuinely compound sub-problem.",
+            ],
+        ),
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# 5. The planner: the single LLM touch-point (mirascope v2).
+# --------------------------------------------------------------------------- #
+# The planner's system prompt lives in SYSTEM_SETTINGS/planner.txt (placeholders
+# {{feedback}}, {{registry}}, {{examples}}); it is read fresh for every call.
 
 
 def _registry_text(registry: dict[str, ComponentSpec]) -> str:
@@ -764,20 +1456,33 @@ class ExperimentPlanner:
         will inject one.
     format_mode:
         mirascope structured-output mode: "tool" (portable), "strict", or "json".
+    example_provider:
+        Source of in-context examples (see section 4), e.g.
+        ``StaticExampleProvider(default_examples())`` for manual examples or
+        ``RetrievalExampleProvider(pool, k=2)`` for RAG. None disables ICL.
+        Examples are fetched once per plan scope (not per repair attempt); those
+        using components outside the current registry view are skipped.
+    example_format:
+        How example plans are rendered: "json" (the output schema; best format
+        adherence) or "text" (the compact :func:`render_plan` view; fewer tokens).
     """
 
     def __init__(
         self,
-        model: str = "anthropic/claude-sonnet-4-5",
+        model: str = "openai/gpt-5-nano",
         registry: Optional[dict[str, ComponentSpec]] = None,
         max_repairs: int = 2,
         max_subplan_depth: int = 2,
         max_total_nodes: int = 30,
         external_inputs: Optional[frozenset[str]] = None,
         format_mode: str = "tool",
+        example_provider: Optional[ExampleProvider] = None,
+        example_format: Literal["json", "text"] = "json",
         **params: Any,
     ) -> None:
         self.model = model
+        self.model_provider, self.model_name = self.model.split("/")
+
         self.registry = registry or default_registry()
         self.max_repairs = max_repairs
         self.max_subplan_depth = max_subplan_depth
@@ -785,6 +1490,10 @@ class ExperimentPlanner:
         self.external_inputs = frozenset({QUERY_INPUT}) | frozenset(external_inputs or ())
         self.format_mode = format_mode
         self.params = params
+        self.example_provider = example_provider
+        self.example_format = example_format
+        # Which examples were shown for each generated scope (for logging/eval).
+        self.examples_log: list[dict[str, Any]] = []
         self._call = None  # built lazily so importing this module needs no LLM
 
     def _build_call(self):
@@ -797,11 +1506,41 @@ class ExperimentPlanner:
         # we pass the bare model to `format=`, which mirascope also accepts and
         # for which it picks a default mode -- we just lose the mode knob.
 
-        @llm.call(provider="openai", model="gpt-5-nano", response_model=ExperimentPlan, **self.params)
-        def planner(task: str, registry: str, feedback: str) -> str:
-            return _SYSTEM.format(registry=registry, feedback=feedback) + f"\n\n{task}"
+        @llm.call(provider=self.model_provider, model=self.model_name, response_model=ExperimentPlan, **self.params)
+        def planner(task: str, registry: str, feedback: str, examples: str) -> str:
+            return (
+                load_prompt("planner", registry=registry, feedback=feedback, examples=examples)
+                + f"\n\n{task}"
+            )
 
         return planner
+
+    def _examples_text(
+        self,
+        retrieval_text: str,
+        scope: ExampleScope,
+        registry_view: dict[str, ComponentSpec],
+    ) -> str:
+        """Select and render in-context examples for one scope ('' if ICL is off)."""
+        if self.example_provider is None:
+            return ""
+        allowed = set(registry_view)
+        hits = self.example_provider.get_examples(
+            retrieval_text,
+            scope=scope,
+            accept=lambda ex: plan_components(ex.plan) <= allowed,
+        )
+        self.examples_log.append(
+            {
+                "scope": scope,
+                "retrieval_text": retrieval_text,
+                "examples": [
+                    {"query": h.example.query, "score": h.score, "source": h.example.source}
+                    for h in hits
+                ],
+            }
+        )
+        return render_examples(hits, fmt=self.example_format)
 
     def _generate_validated(
         self,
@@ -810,15 +1549,18 @@ class ExperimentPlanner:
         require_summarization: bool,
         allow_subplan: bool,
         incoming_vars: frozenset[str] = frozenset(),
+        retrieval_text: Optional[str] = None,
+        scope: ExampleScope = "plan",
     ) -> tuple[ExperimentPlan, list[str]]:
         """Generate one plan scope with a bounded repair loop (structure + dataflow)."""
         registry_view = self.registry if allow_subplan else _concrete_registry(self.registry)
         registry_text = _registry_text(registry_view)
+        examples_text = self._examples_text(retrieval_text or task, scope, registry_view)
         feedback = ""
         plan: Optional[ExperimentPlan] = None
         issues: list[str] = []
         for _ in range(self.max_repairs + 1):
-            plan = self._call(task, registry_text, feedback)
+            plan = self._call(task, registry_text, feedback, examples_text)
             issues = validate_plan(
                 plan,
                 registry_view,
@@ -855,6 +1597,9 @@ class ExperimentPlanner:
                 require_summarization=False,
                 allow_subplan=allow_further,
                 incoming_vars=frozenset(step.variable_inputs()),
+                # Retrieve on the step itself, not the long contract-laden task text.
+                retrieval_text=f"{step.title}\n{step.description}",
+                scope="subplan",
             )
             sub.query = step.title  # tidy label for rendering
             step.subplan = sub
@@ -869,12 +1614,15 @@ class ExperimentPlanner:
         """
         if self._call is None:
             self._call = self._build_call()
+        self.examples_log = []
 
         top, _ = self._generate_validated(
             query,
             require_summarization=True,
             allow_subplan=self.max_subplan_depth > 0,
             incoming_vars=frozenset(),
+            retrieval_text=query,
+            scope="plan",
         )
         if expand and self.max_subplan_depth > 0:
             self._expand(top, depth=0, counter={"nodes": count_nodes(top)})
@@ -890,7 +1638,7 @@ class ExperimentPlanner:
 
 
 # --------------------------------------------------------------------------- #
-# 5. Execution: memory blackboard + component runners + the executor.
+# 6. Execution: memory blackboard + component runners + the executor.
 #
 # The planner produces a dataflow graph; this section runs it. Storing and
 # loading intermediate results is exactly: a step's outputs are written to a flat
@@ -1009,10 +1757,15 @@ class PlanExecutor:
         experiment_dir: str,
         runners: dict[str, ComponentRunner],
         registry: Optional[dict[str, ComponentSpec]] = None,
+        *,
+        stop_after: Optional[int] = None,
     ) -> None:
+        """``stop_after``: stop (without error) after this many steps of the top-level
+        plan have run; None runs the whole plan."""
         self.experiment_dir = experiment_dir
         self.runners = runners
         self.registry = registry or default_registry()
+        self.stop_after = stop_after
 
     def run(
         self,
@@ -1045,7 +1798,10 @@ class PlanExecutor:
             raise ValueError("Cannot execute a cyclic plan scope.")
         by_id = {s.id: s for s in plan.steps}
         for _idx, sid in enumerate(order):
-            print(f"Running step {sid}: {by_id[sid].title}...")
+            if self.stop_after is not None and _idx == self.stop_after:
+                print(f"Stopping after {self.stop_after} steps (stop_after).")
+                return
+            print(f"Running step {sid}: {by_id[sid].title}...", flush=True)
             self._run_step(by_id[sid], ctx)
             # TODO: saving/loading this needs to be aligned with caching (entire state needs to be saved)
             with open(os.path.join(self.experiment_dir, "memory.json"), "w") as _f_memory:
@@ -1115,44 +1871,106 @@ class PlanExecutor:
             ctx.memory.store(name, result[name])
 
 
+QUERY_FILE = "user_query.txt"
+PLAN_FILE = "experiment_plan.json"
+PLAN_ISSUES_FILE = "plan_issues.json"
+
+
+def read_query(experiment_dir: str) -> str:
+    with open(os.path.join(experiment_dir, QUERY_FILE), "r", encoding="utf-8") as _f:
+        return _f.read().strip()
+
+
+def load_plan(experiment_dir: str) -> Optional[ExperimentPlan]:
+    """The experiment's saved plan, or None if it has none."""
+    plan_path = os.path.join(experiment_dir, PLAN_FILE)
+    if not os.path.exists(plan_path):
+        return None
+    with open(plan_path, "r", encoding="utf-8") as _f:
+        return ExperimentPlan.model_validate(json.load(_f))
+
+
+def plan_experiment(
+    experiment_dir: str,
+    *,
+    model: str = "openai/gpt-5-mini",
+    icl_mode: str = "manual",
+    max_subplan_depth: int = 0,
+    runs_root: Optional[str] = None,
+) -> tuple[ExperimentPlan, list[str]]:
+    """Plan the question in ``<experiment_dir>/user_query.txt`` and save the plan
+    (experiment_plan.json), its validation issues (plan_issues.json) and the
+    in-context examples the planner saw (icl_examples.json).
+
+    ``icl_mode``: "none" | "manual" | "rag". For "rag", the example pool is the
+    hand-written examples plus reviewed runs in ``runs_root`` (default: the parent
+    of ``experiment_dir``); mark a run as reviewed by creating an empty
+    `icl_approved` file in its directory.
+    """
+    query = read_query(experiment_dir)
+    if icl_mode == "manual":
+        example_provider = StaticExampleProvider(default_examples())
+    elif icl_mode == "rag":
+        pool = default_examples() + load_examples_from_runs(
+            runs_root or os.path.dirname(os.path.abspath(experiment_dir)), require_marker="icl_approved"
+        )
+        example_provider = RetrievalExampleProvider(pool, k=2)  # embed=openai_embedder() for dense
+    else:
+        example_provider = None
+
+    planner = ExperimentPlanner(model=model, max_subplan_depth=max_subplan_depth, example_provider=example_provider)
+    print(f"Planning: {query}", flush=True)
+    plan, issues = planner.plan(query)
+    with open(os.path.join(experiment_dir, "icl_examples.json"), "w", encoding="utf-8") as _f:
+        json.dump(planner.examples_log, fp=_f, indent=4, ensure_ascii=False)
+    with open(os.path.join(experiment_dir, PLAN_ISSUES_FILE), "w", encoding="utf-8") as _f:
+        json.dump(issues, fp=_f, indent=4, ensure_ascii=False)
+    with open(os.path.join(experiment_dir, PLAN_FILE), "w", encoding="utf-8") as _f:
+        json.dump(json.loads(plan.model_dump_json()), fp=_f, indent=4, ensure_ascii=False)
+    if issues:
+        print("ISSUES FOUND WITH THE PRODUCED PLAN:")
+        for issue in issues:
+            print(f"  - {issue}")
+    else:
+        print("Successfully built an experiment plan!")
+    print(f"Saved experiment plan to '{os.path.join(experiment_dir, PLAN_FILE)}'.", flush=True)
+    return plan, issues
+
+
+def run_experiment(
+    experiment_dir: str,
+    *,
+    stop_after: Optional[int] = None,
+    runner_kwargs: Optional[dict[str, Any]] = None,
+) -> Memory:
+    """Run the saved plan of an experiment. Steps whose ``result_<step>.json``
+    exists are loaded from it instead of being run again."""
+    plan = load_plan(experiment_dir)
+    if plan is None:
+        raise FileNotFoundError(f"No {PLAN_FILE} in '{experiment_dir}'. Plan the experiment first.")
+    from component_runners import build_runners
+
+    runners = build_runners(experiment_dir=experiment_dir, **(runner_kwargs or {}))  # MirascopeLLM by default
+    executor = PlanExecutor(experiment_dir, runners, registry=default_registry(), stop_after=stop_after)
+    return executor.run(plan, external={"query": read_query(experiment_dir)})
+
+
 if __name__ == "__main__":
-    # print("\n--- To run the real planner (needs mirascope + an API key) ---")
-    # print('    planner = ExperimentPlanner(model="anthropic/claude-sonnet-4-5", max_subplan_depth=2)')
-    # print('    plan, issues = planner.plan("Compare the word order in Slovenian and French")')
-    # print("    assert not issues")
-    # print('    memory = PlanExecutor(default_runners()).run(plan, external={"query": "..."})')
-    # print('    print(memory.load("final_answer"))')
     load_dotenv()
-    USER_QUERY = "What is the dominant word order in the Slovenian language?"
-    EXPERIMENT_DIR = "EXPERIMENT_RUNS/debug_new"
+    # USER_QUERY = "What is the dominant word order in the Slovenian language?"
+    # USER_QUERY = "Which grammatical gender is most frequent on nouns?"
+    # USER_QUERY = "Write me a chapter about adjectival modifiers in English"
+    USER_QUERY = "Which DEPREL value from {advcl, ccomp, xcomp, csubj, acl} is most frequent in the Slovenian language?"
+    # USER_QUERY = "Are there any distributional differences that influence the order between the two objects in the Slovenian language, such as the difference in the lexical choice of the ditransitive verb selecting the two objects?"
+    EXPERIMENT_DIR = "EXPERIMENT_RUNS/S1-udsavy-Slovenian-gpt-5"
+    STOP_AFTER = None  # TODO: debugging limit; None runs the whole plan, otherwise number of steps to run
 
     os.makedirs(EXPERIMENT_DIR, exist_ok=True)
-    with open(os.path.join(EXPERIMENT_DIR, "user_query.txt"), "w") as _f:
+    with open(os.path.join(EXPERIMENT_DIR, QUERY_FILE), "w") as _f:
         print(USER_QUERY, file=_f, end="")
 
-    plan_path = os.path.join(EXPERIMENT_DIR, "experiment_plan.json")
-    if os.path.exists(plan_path):
-        print(f"Found existing plan at '{plan_path}'...")
-        with open(os.path.join(EXPERIMENT_DIR, "experiment_plan.json"), "r") as _f:
-            _plan_data = json.load(_f)
-            plan = ExperimentPlan.model_validate(_plan_data)
-        print("Loaded existing plan!")
-
+    if load_plan(EXPERIMENT_DIR) is not None:
+        print(f"Found existing plan in '{EXPERIMENT_DIR}'.")
     else:
-        planner = ExperimentPlanner(model="openai/gpt-5-mini", max_subplan_depth=0)
-        plan, issues = planner.plan(USER_QUERY)
-
-        if issues:
-            print("ISSUES FOUND WITH THE PRODUCED PLAN:")
-            print(issues)
-        else:
-            print("Successfully built an experiment plan!")
-
-        with open(os.path.join(EXPERIMENT_DIR, "experiment_plan.json"), "w") as f_plan:
-            json.dump(json.loads(plan.model_dump_json()), fp=f_plan, indent=4, ensure_ascii=False)
-        print(f"Saved experiment plan to '{plan_path}'.")
-
-    from component_runners import build_runners
-    runners = build_runners(experiment_dir=EXPERIMENT_DIR)  # MirascopeLLM by default; add data_root=..., code_exec={...}, etc.
-    executor = PlanExecutor(EXPERIMENT_DIR, runners, registry=default_registry())
-    memory = executor.run(plan, external={"query": USER_QUERY})
+        plan_experiment(EXPERIMENT_DIR, model="openai/gpt-5", icl_mode="manual", max_subplan_depth=0)
+    run_experiment(EXPERIMENT_DIR, stop_after=STOP_AFTER)
