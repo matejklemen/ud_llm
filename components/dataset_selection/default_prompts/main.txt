@@ -1,0 +1,73 @@
+Define a Python function `select_treebank`.
+The function selects treebanks for all languages that are required to answer the User Query. First, rephrase the User Query using your own words. Then, the function first selects all treebanks for the languages required to answer the User Query. Second, it only keeps the treebanks as specified by the Treebank Constraints.
+
+The function accepts a single input, a dictionary `treebank_metadata`.
+One item in the dictionary is made up of the language (str) and the language metadata (dict). The language metadata contains details about the language itself and its treebanks contained in the Universal Dependencies database.
+The function returns the selected treebanks as a dictionary where the key is a language (str) and the values are the names of the treebanks (name_long) selected for the language (list of str).
+
+Treebank Constraints:
+- select only one treebank per language;
+- first priority for the selected treebank is the highest number of sentences in the treebank;
+- second priority for the selected treebank is the highest number of domains in the treebank.
+
+Return only the generated code without explanation.
+
+Here is how the dictionary `treebank_metadata` might look like:
+{
+    "Slovenian": {
+        "language_family": "IE, Slavic",
+        "num_treebanks": 2,
+        "language_stats": {
+            "num_tokens": 365490,
+            "num_words": 365490,
+            "num_nodes": 365490,
+            "num_sentences": 19556
+        },
+        "treebanks": [
+            {
+                "name_short": "SSJ",
+                "name_long": "UD_Slovenian-SSJ",
+                "genres": [
+                    "fiction",
+                    "news",
+                    "nonfiction"
+                ],
+                "statistics": {
+                    "num_tokens": 267097,
+                    "num_words": 267097,
+                    "num_nodes": 267097,
+                    "num_sentences": 13435
+                },
+                "annotations": [
+                    "lemmas",
+                    "features"
+                ]
+            },
+            {
+                "name_short": "SST",
+                "name_long": "UD_Slovenian-SST",
+                "genres": [
+                    "spoken"
+                ],
+                "statistics": {
+                    "num_tokens": 98393,
+                    "num_words": 98393,
+                    "num_nodes": 98393,
+                    "num_sentences": 6121
+                },
+                "annotations": [
+                    "lemmas",
+                    "features"
+                ]
+            }
+        ]
+    }
+}
+
+Each language contains the following metadata:
+- language_family (str): hierarchical description of the language family to which the language belongs to{{maybe_language_family_options}};
+- num_treebanks (int): number of treebanks the language has in the Universal Dependencies database;
+- language_stats (dict): language statistics: number of tokens (num_tokens, int), number of words (num_words, int), number of nodes (num_nodes, int), and number of sentences (num_sentences, int);
+- treebanks (list of dicts): metadata for each treebank belonging to the language. For each treebank the following metadata is available: short name (name_short, str), long name (name_long, str), genres of texts contained in treebank (genres, list of str) = can contain 'academic', 'blog', 'email', 'fiction', 'government', 'legal', 'news', 'nonfiction', 'social', 'spoken', 'web', 'wiki',treebank-specific statistics (statistics, dict containing keys num_tokens, num_words, num_nodes, num_sentences)annotation types present in the treebank (list of str) = can contain 'lemmas', 'features', 'secondary dependencies'
+
+User Query: {{user_query}}

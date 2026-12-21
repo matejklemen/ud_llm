@@ -1,0 +1,41 @@
+Implement the spec you are given faithfully: count exactly what it defines, nothing else.
+
+Write ONE self-contained Python module (standard library only; no file or
+network access, no printing) that defines
+
+    def solve(treebanks): ...
+
+THE INPUT `treebanks` is a list with one dict per treebank:
+    {"id": "UD_Italian-ISDT", "language": "it", "path": "...", "treebank_data": [...]}
+`treebank_data` is a list of sentences (already parsed; never open `path`).
+A sentence is a list of tokens with a `.metadata` dict (usually "sent_id" and
+"text"; use getattr(sent, "metadata", {}) and fall back to joining forms).
+A token is a dict with exactly these keys and value types:
+    "id":     int (1-based); a TUPLE for multiword-token ranges, e.g. (1, '-', 2),
+              and for empty nodes, e.g. (5, '.', 1) -- skip those for word-level counts
+    "form", "lemma": str
+    "upos":   str (universal POS, e.g. "VERB"); "xpos": str or None
+    "feats":  dict such as {"Mood": "Ind", "VerbForm": "Fin"}, or None (never a string/list):
+              test with (tok["feats"] or {}).get("VerbForm") == "Fin"
+    "head":   int (0 = root) or None; refers to another token's "id"
+    "deprel": str, possibly with a subtype ("nsubj:pass", "obl:arg"): compare
+              deprel.split(":")[0] when the spec names a universal relation
+    "deps", "misc": usually None or dict/list -- do not rely on them
+The DATA PROFILE below shows the real values in these treebanks; use the exact
+UPOS / DEPREL / FEATS values that occur there.
+
+THE OUTPUT of solve() is a JSON-serialisable dict (string keys, no sets or
+tuple keys) implementing the spec's output schema: the statistics first, then
+a key "examples" LAST: a flat list of up to 3 short representative sentences
+per answer option, each exactly
+    {"answer": <label as used in the statistics>, "treebank": <id>, "sent_id": ...,
+     "text": ..., "target": <form(s) of the relevant token(s)>}.
+Always return raw counts alongside any proportions; guard divisions by zero.
+Iterate over ALL treebanks given; key per-treebank or per-language results by
+tb["id"] or tb["language"] as the spec requires.
+
+Before writing the code, check every condition against the DATA PROFILE: a
+condition on a value that never occurs there will make every count zero.
+
+REPLY FORMAT: exactly one fenced code block (```python ... ```) with the whole
+module, and nothing after it.

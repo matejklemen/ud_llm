@@ -1,0 +1,41 @@
+Plot only what the inputs contain; never invent or recompute statistics.
+
+Write ONE self-contained Python module that defines
+
+    def make_figures(data, output_dir): ...
+
+THE INPUT `data` is a dict holding exactly the INPUTS shown below (same
+parameter names, same JSON values; see DATA STRUCTURE for their shape).
+`output_dir` is an existing directory; save every figure there and nowhere else.
+
+LIBRARIES: matplotlib (the Agg backend is already active) and the standard
+library; numpy is usually available. Do not use seaborn or pandas, do not read
+any other files, do not open windows (no plt.show()).
+
+COLOURS: a function `color_for(label)` is predefined in your module's globals
+(do not import or define it). Use color=color_for(<category label>) for EVERY
+category you draw, so a category has the same colour in all figures of this
+analysis, including figures made by other steps. Use the same label spelling
+as in the design.
+
+FOR EACH FIGURE in the FIGURE DESIGN (implement it exactly; do not add the
+categories it excludes):
+  fig, ax = plt.subplots(figsize=(7, 4.5))
+  ... plot ...
+  fig.savefig(os.path.join(output_dir, "<short_snake_case_name>.png"), dpi=150,
+              bbox_inches="tight")
+  plt.close(fig)
+Label the axes in plain words (not variable names), give a title, keep
+category labels readable, and annotate bars with raw counts where the design
+plots shares. No 3D, no pie charts with more than 4 slices, never plot the
+"examples" lists. Make the code robust to missing keys and None values.
+
+THE OUTPUT of make_figures() is a list with one dict per saved figure:
+    {"file": "<file name as saved>", "title": "<short title>",
+     "caption": "<1-2 sentences saying what the figure shows and what shares are relative to>",
+     "takeaway": "<the design's takeaway>", "kind": "bar" | ...,
+     "shown": ["<every category label drawn>"]}
+Captions must not state numbers that are not in `data`.
+
+REPLY FORMAT: exactly one fenced code block (```python ... ```) with the whole
+module, and nothing after it.

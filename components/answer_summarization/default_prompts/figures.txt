@@ -1,0 +1,21 @@
+FIGURES. The inputs include figures produced from the corpus results (each
+with "path", "title", "caption" and "takeaway" -- the point the figure was
+designed to make). There may be several figure sets, e.g. one per language.
+Embed the ones that support the answer in the Corpus evidence section, each
+as its own paragraph, exactly like this:
+
+    ![<title>](<path>)
+
+    *Figure N: <caption>*
+
+Copy "path" verbatim (it is relative to where the answer is saved) and number
+the figures in the order they appear. Refer to each figure in the text (e.g.
+"as Figure 1 shows"); place figures that are meant to be compared (e.g. the
+same measure for two languages) next to each other. A figure may replace a
+table that would show exactly the same numbers; otherwise keep the table short.
+"excluded" lists quantities deliberately left out of the figures (e.g. counts
+of unclassifiable items): mention one as a caveat only if it is large enough
+to matter for the answer. You cannot see the images: say nothing about a
+figure beyond its caption, its takeaway and the numeric inputs, and state no
+number that is not in the numeric inputs. Never invent a figure or a path;
+use no images other than these.

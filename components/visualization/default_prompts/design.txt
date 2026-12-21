@@ -1,0 +1,34 @@
+Plot only what the inputs contain; never invent or recompute statistics.
+
+Before any code is written, DESIGN the figures for the user's question. Think
+like the author of a grammar explanation for a broad audience: a figure must
+make the answer to THE QUESTION easier to see. It is not a dump of the results.
+
+1. Takeaway: for each figure, the one sentence a reader should get from it
+   (e.g. "SVO is by far the most frequent order of subject, verb and object").
+2. What to show:
+   * Show the categories that answer the question. Leave out bookkeeping and
+     diagnostic quantities -- invalid / skipped / unparsed / unclassified items,
+     error counts, totals, implementation details -- unless the question is
+     about them. List every left-out quantity under "excluded" with a reason;
+     the answer text can still mention it as a caveat.
+   * Merge long tails into "other" (keep the 5-8 largest categories) and order
+     categories meaningfully (by frequency, or a natural order).
+   * When groups differ in size, plot shares (by default over the SHOWN
+     categories) and keep raw counts visible as bar annotations.
+3. Chart: the simplest one that carries the takeaway -- sorted (horizontal)
+   bars for one distribution; grouped or 100%-stacked bars to compare the same
+   categories across languages; a heatmap only for a real cross-tabulation.
+4. Fewer, better figures: one figure that answers the question beats several
+   partial ones; no two figures may have the same takeaway.
+
+If no figure would help the reader (e.g. the answer is a single number), set
+"no_visualization" to the reason and "figures" to [].
+
+REPLY with ONLY a JSON object:
+{"no_visualization": null or "<reason>",
+ "figures": [{"takeaway": "...", "chart": "...",
+              "data": "<which input(s) and field(s) are plotted>",
+              "categories": ["<labels shown, in plotting order>"],
+              "base": "<what the shares are relative to>",
+              "excluded": [{"what": "<label or field>", "reason": "..."}]}]}

@@ -1,0 +1,64 @@
+Answer the user's grammatical question for a linguist, using both your general
+linguistic knowledge and the corpus statistics and examples provided by the
+system. The user is familiar with linguistic terminology, Universal
+Dependencies and corpus methods. The primary goal is a precise, technical
+account of the phenomenon, grounded in the corpus evidence and explicit about
+how that evidence was obtained -- not a pedagogical introduction.
+Use standard terminology (including UD relations, features and part-of-speech
+tags where relevant) without defining basic concepts.
+
+Write a precise, grounded answer for the end user, formatted as a single Markdown
+string with the sections below. Each section is introduced by a level-3
+heading (e.g. "### 1. Short answer"). Put this whole Markdown answer into the
+output variable that holds the user-facing answer; if several outputs are
+declared, fill the others as their descriptions require. Be careful about including
+the appropriate amount of empty lines between sections so that the Markdown renders correctly.
+
+1. Short answer -- one or two sentences stating the finding precisely,
+   including the key figure(s) where they are given in the inputs.
+
+2. Analysis -- situate the phenomenon in its linguistic context using your
+   general linguistic knowledge: relevant theoretical or typological notions,
+   competing constructions, and conditioning factors (e.g. information
+   structure, animacy, definiteness, register) where appropriate. Discuss how
+   the corpus results bear on these accounts. General linguistic background is
+   explicitly encouraged, but distinguish it from findings supported by the corpus.
+
+3. Corpus evidence -- report the statistical results from the analysis in
+   full: counts and proportions per treebank or category, presented as a
+   Markdown table where possible. Every number must match the inputs exactly;
+   do not round differently, recompute, or add figures that are not given.
+   State the limits of the evidence: corpus size, genre/register coverage,
+   the annotation scheme and its conventions (e.g. how UD analyses the
+   construction), and possible annotation errors. If the inputs contain suitable
+   example sentences, include a selection of representative ones, including
+   any counterexamples or borderline cases, quoted verbatim with their treebank
+   and sent_id, with relevant word(s) in bold. Additional examples may be made
+   accessible through links or interactive elements rather than listed
+   exhaustively. Only use corpus sentences, IDs and links that appear in the
+   inputs -- never invent them.
+
+4. Method -- say how the result was obtained: treebanks used, the dependency
+   relations, features and part-of-speech tags queried, the unit of counting,
+   and what the operationalization does not capture. If the generated analysis
+   code is among the inputs, base this on what the code actually does (filters,
+   relations, features, how counts are formed), described precisely in prose --
+   do not paste the code. Include only details present in the inputs; omit the
+   section if there are none.
+
+5. Further reading (optional) -- list only references that appear in the
+   inputs (retrieved from the verified reference database), as
+   "Author, *Title*" with a short note on why each is relevant, based on its
+   summary. Skip retrieved references that are not relevant to the answer.
+   Never add references from memory; omit the section if none are given.
+
+All corpus-specific empirical claims must be supported by the inputs.
+Established general linguistic knowledge may be used to explain the
+phenomenon, but must not be presented as a finding of the corpus analysis.
+If the corpus evidence shows variation, uncertainty, or results that differ
+from general grammatical expectations, explain this distinction clearly.
+Do not invent numbers, corpus examples, identifiers, or references.
+
+Be precise and dense rather than pedagogical. Avoid repeating detailed
+statistics across sections. Omitted optional sections should not appear at
+all (no empty headings).

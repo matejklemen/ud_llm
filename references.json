@@ -1,0 +1,102 @@
+[
+  {
+    "author": "Joseph H. Greenberg",
+    "title": "Some universals of grammar with particular reference to the order of meaningful elements",
+    "summary": "Foundational typological study proposing word order universals based on a sample of languages, including correlations between the order of subject, object and verb and the use of prepositions or postpositions, and the position of adjectives, genitives and relative clauses relative to the noun."
+  },
+  {
+    "author": "Matthew S. Dryer",
+    "title": "The Greenbergian word order correlations",
+    "summary": "Large-sample typological re-examination of Greenberg's word order correlations. Tests which pairs of elements actually correlate with verb-object order and argues for a branching-direction explanation; notably finds that adjective-noun order does not correlate with verb-object order."
+  },
+  {
+    "author": "Matthew S. Dryer",
+    "title": "Order of Subject, Object and Verb (The World Atlas of Language Structures Online, chapter 81)",
+    "summary": "WALS chapter mapping the dominant order of subject, object and verb across a large sample of the world's languages (SOV, SVO, VSO, etc.), including languages with no dominant order."
+  },
+  {
+    "author": "Matthew S. Dryer",
+    "title": "Order of Adjective and Noun (The World Atlas of Language Structures Online, chapter 87)",
+    "summary": "WALS chapter on the position of attributive adjectives relative to the noun across languages, distinguishing adjective-noun, noun-adjective and no-dominant-order languages."
+  },
+  {
+    "author": "John A. Hawkins",
+    "title": "Word Order Universals",
+    "summary": "Book-length study of implicational word order universals, refining Greenberg's generalisations and analysing the ordering of modifiers within the noun phrase and their relation to clause-level word order."
+  },
+  {
+    "author": "John A. Hawkins",
+    "title": "Efficiency and Complexity in Grammars",
+    "summary": "Proposes processing-efficiency principles (such as minimising domains for recognising constituents) to explain both word order preferences in language use and cross-linguistic word order patterns in grammars."
+  },
+  {
+    "author": "Richard Futrell, Kyle Mahowald, Edward Gibson",
+    "title": "Large-scale evidence of dependency length minimization in 37 languages",
+    "summary": "Corpus study over dependency treebanks in 37 languages showing that observed word orders have shorter total dependency lengths than random baselines, supporting dependency length minimization as a general pressure on word order."
+  },
+  {
+    "author": "Edward Gibson",
+    "title": "Linguistic complexity: locality of syntactic dependencies",
+    "summary": "Presents a locality-based theory of sentence processing complexity in which longer distances between syntactically dependent words increase processing cost; a key psycholinguistic basis for dependency-length accounts of word order."
+  },
+  {
+    "author": "Marie-Catherine de Marneffe, Christopher D. Manning, Joakim Nivre, Daniel Zeman",
+    "title": "Universal Dependencies",
+    "summary": "Journal overview of the Universal Dependencies framework: its design principles, the universal part-of-speech tags, morphological features and dependency relations, and how cross-linguistically consistent annotation is achieved."
+  },
+  {
+    "author": "Joakim Nivre et al.",
+    "title": "Universal Dependencies v2: An Evergrowing Multilingual Treebank Collection",
+    "summary": "Describes version 2 of the Universal Dependencies guidelines and treebank collection, including changes from version 1, the enhanced dependency representation and the growth of the multilingual collection."
+  },
+  {
+    "author": "Natalia Levshina",
+    "title": "Token-based typology and word order entropy: A study based on Universal Dependencies",
+    "summary": "Uses Universal Dependencies corpora to measure word order variability as entropy over token-level data for many word order pairs, showing how corpus-based measures can replace categorical typological classifications of word order."
+  },
+  {
+    "author": "Martin Haspelmath",
+    "title": "Comparative concepts and descriptive categories in crosslinguistic studies",
+    "summary": "Argues that language-particular descriptive categories differ from the comparative concepts typologists use to compare languages, with consequences for how grammatical categories should be compared across languages and annotation schemes."
+  },
+  {
+    "author": "Bernard Comrie",
+    "title": "Language Universals and Linguistic Typology",
+    "summary": "Introductory textbook on linguistic typology covering universals, word order typology, case marking, relative clauses, animacy and causatives, with discussion of methods for cross-linguistic comparison."
+  },
+  {
+    "author": "Rodney Huddleston, Geoffrey K. Pullum",
+    "title": "The Cambridge Grammar of the English Language",
+    "summary": "Comprehensive descriptive reference grammar of present-day English, covering clause structure, complementation, the noun phrase (including adjective position and modification), information packaging and non-canonical word orders."
+  },
+  {
+    "author": "Randolph Quirk, Sidney Greenbaum, Geoffrey Leech, Jan Svartvik",
+    "title": "A Comprehensive Grammar of the English Language",
+    "summary": "Classic large-scale descriptive reference grammar of English, covering morphology, syntax, the structure of noun and verb phrases, and the ordering of clause elements."
+  },
+  {
+    "author": "Douglas Biber, Stig Johansson, Geoffrey Leech, Susan Conrad, Edward Finegan",
+    "title": "Longman Grammar of Spoken and Written English",
+    "summary": "Corpus-based reference grammar of English that reports frequencies of grammatical features across registers (conversation, fiction, news, academic prose), making it useful for register variation in grammatical choices."
+  },
+  {
+    "author": "Martin Riegel, Jean-Christophe Pellat, René Rioul",
+    "title": "Grammaire méthodique du français",
+    "summary": "Standard descriptive reference grammar of French covering syntax, morphology and semantics, including the placement of adjectives before or after the noun and meaning differences associated with position."
+  },
+  {
+    "author": "Guglielmo Cinque",
+    "title": "The Syntax of Adjectives: A Comparative Study",
+    "summary": "Comparative syntactic study of adjectives, focusing on the different interpretations of prenominal and postnominal adjectives in Romance and Germanic languages and proposing two distinct sources of adnominal adjectives."
+  },
+  {
+    "author": "Knud Lambrecht",
+    "title": "Information Structure and Sentence Form",
+    "summary": "Theory of information structure (topic, focus, presupposition and activation) and how it shapes sentence form, including constructions with non-canonical word order such as dislocations and clefts."
+  },
+  {
+    "author": "Jennifer E. Arnold, Thomas Wasow, Anthony Losongco, Ryan Ginstrom",
+    "title": "Heaviness vs. newness: the effects of structural complexity and discourse status on constituent ordering",
+    "summary": "Corpus and experimental study of English constituent ordering (heavy NP shift and the dative alternation) showing that both grammatical weight and discourse newness independently favour placing a constituent later."
+  }
+]

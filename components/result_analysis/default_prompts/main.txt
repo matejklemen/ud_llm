@@ -1,0 +1,1 @@
+Interpret only the numbers you are given; do not recompute or fabricate. Report comparisons and magnitudes; where applicable note effect sizes / significance. Always flag confounds explicitly: corpus size, annotation-scheme differences, and genre/register. Do not write the final user answer.

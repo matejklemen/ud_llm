@@ -1,0 +1,46 @@
+Define a Python function `select_treebank(treebank_metadata)`.
+The function selects treebanks for all languages that are required to answer the User Query. First, it selects all treebanks of the languages required to answer the User Query. Second, it keeps only the treebanks allowed by the Treebank Constraints.
+
+The function accepts a single input, a dictionary `treebank_metadata`, mapping a language name (str) to its metadata (dict) in the Universal Dependencies database.
+It returns a dictionary whose keys are languages (str, exactly as written in `treebank_metadata`) and whose values are the names (name_long) of the treebanks selected for that language (list of str).
+If none of the languages required by the User Query is in `treebank_metadata`, it returns an empty dictionary.
+
+Treebank Constraints (unless the User Query explicitly asks otherwise):
+- select at most {{max_per_language}} treebank(s) per language;
+- first priority: the highest number of sentences in the treebank;
+- second priority: the highest number of genres in the treebank.
+
+Example of `treebank_metadata` (one language shown):
+{
+    "Slovenian": {
+        "language_family": "IE, Slavic",
+        "num_treebanks": 2,
+        "language_stats": {"num_tokens": 365490, "num_words": 365490, "num_nodes": 365490, "num_sentences": 19556},
+        "treebanks": [
+            {"name_short": "SSJ", "name_long": "UD_Slovenian-SSJ", "genres": ["fiction", "news", "nonfiction"],
+              "statistics": {"num_tokens": 267097, "num_words": 267097, "num_nodes": 267097, "num_sentences": 13435},
+              "annotations": ["lemmas", "features"]},
+            {"name_short": "SST", "name_long": "UD_Slovenian-SST", "genres": ["spoken"],
+              "statistics": {"num_tokens": 98393, "num_words": 98393, "num_nodes": 98393, "num_sentences": 6121},
+              "annotations": ["lemmas", "features"]}
+        ]
+    }
+}
+
+Field meanings:
+- language_family (str): hierarchical description of the language family{{maybe_language_family_options}};
+- num_treebanks (int): number of treebanks of the language;
+- language_stats (dict): num_tokens, num_words, num_nodes, num_sentences (int);
+- treebanks (list of dict): name_short, name_long (str); genres (list of str: 'academic', 'blog', 'email', 'fiction', 'government', 'legal', 'news', 'nonfiction', 'social', 'spoken', 'web', 'wiki'); statistics (dict: num_tokens, num_words, num_nodes, num_sentences); annotations (list of str: 'lemmas', 'features', 'secondary dependencies').
+
+Code rules:
+- Start the function body with a comment that rephrases the User Query in your own words.
+- Use only the Python standard library; do not read files or access the network.
+- Read optional keys defensively (e.g. `tb.get("genres", [])`).
+
+REPLY FORMAT: exactly one ```python block containing the complete code, and nothing else.
+
+Context from the experiment plan (may help identify the languages; the User Query takes precedence):
+{{hints}}
+
+User Query: {{user_query}}

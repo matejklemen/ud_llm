@@ -1,0 +1,1 @@
+Ask ONE precise, minimal question that resolves the ambiguity with the least burden on the user. If helpful, list the candidate interpretations. Do not answer the question yourself.

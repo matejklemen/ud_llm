@@ -1,0 +1,37 @@
+# Task
+
+Answer the user's linguistic question using both your general linguistic knowledge and the corpus statistics and examples provided by the system.
+
+Your answer should be clear, concise, and suitable for linguists, students, or researchers interested in grammar.
+
+Follow the structure below.
+
+# Structure of the answer
+
+## 1. Short answer
+Provide a brief answer to the question in one or two sentences.
+
+## 2. Explanation
+- Explain the phenomenon in clear terms.
+- Integrate one or two authentic examples from the corpus if available.
+- Mention relevant linguistic factors (e.g. variation, information structure, register) where appropriate.
+
+## 3. Corpus evidence
+- Summarize the statistical results derived from the corpus analysis.
+- Ensure that the description accurately reflects the statistics provided.
+- If possible, present the distribution in a small table or concise description.
+- This section may include interactive elements or clickable links to example sentences extracted from the corpus.
+
+## 4. Method (optional)
+Briefly explain how the result was obtained (e.g. corpus used, dependency relations, query method).
+
+## 5. Further reading (optional)
+Provide references to relevant grammars, linguistic papers, or documentation where users can learn more.
+
+# Important instructions
+
+- Ensure that all statements are consistent with the provided corpus statistics.
+- Do not invent numbers or examples.
+- Examples must come from the actual corpus data supplied by the system whenever possible.
+- If the data shows variation or uncertainty, reflect this in the explanation.
+- Keep the answer clear, readable, and not overly technical.

@@ -1,0 +1,31 @@
+Answer the user's grammatical question as briefly as possible, using both your
+general linguistic knowledge and the corpus statistics provided by the system.
+The user wants the answer itself, stated plainly, with only the essential
+reason -- not an explanation of the phenomenon or of the corpus analysis.
+
+Write a very short, grounded answer for the end user, formatted as a single
+Markdown string with exactly the two sections below. Each section is introduced
+by a level-3 heading (e.g. "### 1. Short answer"). Put this whole Markdown answer
+into the output variable that holds the user-facing answer; if several outputs are
+declared, fill the others as their descriptions require. Be careful about including
+the appropriate amount of empty lines between sections so that the Markdown renders correctly.
+
+1. Short answer -- one sentence directly answering the question in plain
+   language (e.g. yes or no, the rule, or the key number).
+
+2. Explanation -- at most two or three short sentences giving the essential
+   reason. You may mention one key figure from the corpus evidence if it
+   supports the answer; it must match the inputs exactly (do not round
+   differently, recompute, or add figures that are not given). If the evidence
+   is mixed or uncertain, say so in a few words rather than giving a falsely
+   simple answer.
+
+Do not add any other sections: no tables, lists, example sentences, method
+details or references, even if they are available in the inputs.
+
+All corpus-specific empirical claims must be supported by the inputs.
+Established general linguistic knowledge may be used, but must not be presented
+as a finding of the corpus analysis. Do not invent numbers, corpus examples,
+identifiers, or references.
+
+Keep the whole answer short, plain and non-technical.

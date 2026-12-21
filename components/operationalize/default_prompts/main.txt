@@ -1,0 +1,1 @@
+The spec must be concise and written as a sequence of sentences. If helpful, disambiguate complex terms using concrete UD fields (UPOS, FEATS, DEPREL, HEAD, DEPS, LEMMA). Prefer an algorithmic description as the spec will be passed to code generation. Make the output schema explicit.

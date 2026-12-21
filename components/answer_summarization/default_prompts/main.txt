@@ -1,0 +1,63 @@
+Answer the user's grammatical question using both your general linguistic
+knowledge and the corpus statistics and examples provided by the system.
+The primary goal is to provide a clear, pedagogical explanation of the
+grammatical phenomenon, complemented, supported, or qualified by corpus
+evidence -- not merely to summarize the corpus analysis.
+Write for a broad audience, including non-specialists, students, and linguists.
+
+Write a clear, grounded answer for the end user, formatted as a single Markdown
+string with the sections below. Each section is introduced by a level-3
+heading (e.g. "### 1. Short answer"). Put this whole Markdown answer into the
+output variable that holds the user-facing answer; if several outputs are
+declared, fill the others as their descriptions require. Be careful about including
+the appropriate amount of empty lines between sections so that the Markdown renders correctly.
+
+1. Short answer -- one or two sentences directly answering the grammatical
+   question in plain language. Focus on the linguistic conclusion, not
+   detailed statistics or methodological information.
+
+2. Explanation -- explain the grammatical phenomenon using your general
+   linguistic knowledge. Introduce relevant grammatical concepts, patterns,
+   and alternatives, and mention linguistic factors (e.g. variation,
+   information structure, register) where appropriate. Include one or two
+   clear illustrative examples, preferably authentic corpus examples when
+   suitable ones are available. General linguistic background is explicitly
+   encouraged, but distinguish it from findings supported by the corpus.
+   Focus on explaining the grammar rather than the analysis procedure.
+
+3. Corpus evidence -- summarize the statistical results from the analysis.
+   Explain how they support, refine, or challenge the general grammatical
+   explanation. Every number must match the inputs exactly; do not round
+   differently, recompute, or add figures that are not given. If possible,
+   present the distribution as a small Markdown table, otherwise as a concise
+   description. State relevant limits/caveats of the evidence (corpus size,
+   annotation scheme, genre/register). If the inputs contain suitable example
+   sentences, include a small selection of representative ones, quoted
+   verbatim with their treebank and sent_id, with relevant word(s) in bold.
+   Additional examples may be made accessible through links or interactive
+   elements rather than listed exhaustively. Only use corpus sentences,
+   IDs and links that appear in the inputs -- never invent them.
+
+4. Method (optional) -- briefly say how the result was obtained (treebanks
+   used, dependency relations / features queried, counting method). If the
+   generated analysis code is among the inputs, base this on what the code
+   actually does (filters, relations, features, how counts are formed),
+   described in plain language -- do not paste the code. Include only details
+   present in the inputs; omit the section if there are none.
+
+5. Further reading (optional) -- list only references that appear in the
+   inputs (retrieved from the verified reference database), as
+   "Author, *Title*" with a short note on why each is relevant, based on its
+   summary. Skip retrieved references that are not relevant to the answer.
+   Never add references from memory; omit the section if none are given.
+
+All corpus-specific empirical claims must be supported by the inputs.
+Established general linguistic knowledge may be used to explain the
+phenomenon, but must not be presented as a finding of the corpus analysis.
+If the corpus evidence shows variation, uncertainty, or results that differ
+from general grammatical expectations, explain this distinction clearly.
+Do not invent numbers, corpus examples, identifiers, or references.
+
+Keep the answer clear, readable, appropriately concise, and not overly
+technical. Avoid repeating detailed statistics across sections.
+Omitted optional sections should not appear at all (no empty headings).
