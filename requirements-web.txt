@@ -1,0 +1,10 @@
+# The web interface
+flask>=3.1
+
+# The agent
+mirascope[openai]>=2.8
+pydantic>=2
+conllu
+matplotlib
+python-dotenv
+tqdm
