@@ -1,4 +1,4 @@
-mirascope>=2.8
+mirascope[openai]>=2.8
 openai>=2.15
 
 pydantic>=2          # schemas of every component, plans, settings
