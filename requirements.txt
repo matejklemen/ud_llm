@@ -1,0 +1,11 @@
+mirascope>=2.8
+openai>=2.15
+
+pydantic>=2          # schemas of every component, plans, settings
+conllu>=4.5             # reading the UD treebanks
+tqdm>=4.60              # progress while parsing treebanks
+python-dotenv>=1.0      # API keys from .env
+matplotlib>=3.7         # visualization (figures are drawn in a child process)
+
+numpy>=1.24
+pandas>=2.0
