@@ -177,7 +177,7 @@ UD_TEST_PATHS = {
 	"Yakut": "UD_data/UD_Yakut-YKTDT/sah_yktdt-ud-test.conllu",
 	"Yoruba": "UD_data/UD_Yoruba-YTB/yo_ytb-ud-test.conllu",
 	"Yupik": "UD_data/UD_Yupik-SLI/ess_sli-ud-test.conllu",
-	"Zaar": "UD_Data/UD_Zaar-Autogramm/say_autogramm-ud-test.conllu"
+	"Zaar": "UD_data/UD_Zaar-Autogramm/say_autogramm-ud-test.conllu"
 }
 
 UD_TRAIN_PATHS = {
@@ -359,7 +359,7 @@ UD_TRAIN_PATHS = {
 	"Yakut": "UD_data/UD_Yakut-YKTDT/sah_yktdt-ud-test.conllu",
 	"Yoruba": "UD_data/UD_Yoruba-YTB/yo_ytb-ud-test.conllu",
 	"Yupik": "UD_data/UD_Yupik-SLI/ess_sli-ud-test.conllu",
-	"Zaar": "UD_Data/UD_Zaar-Autogramm/say_autogramm-ud-test.conllu"
+	"Zaar": "UD_data/UD_Zaar-Autogramm/say_autogramm-ud-test.conllu"
 }
 
 if __name__ == "__main__":

@@ -1877,8 +1877,7 @@
                 "name_short": "CHILDES",
                 "name_long": "UD_English-CHILDES",
                 "genres": [
-                    "Secondary",
-                    "dependencies"
+                    "spoken"
                 ],
                 "statistics": {
                     "num_tokens": 289817,

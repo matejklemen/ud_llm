@@ -1,0 +1,3 @@
+Decide which kind of user most likely wrote this question to a system that answers grammar questions with corpus evidence.
+Judge by how the question is written -- its wording, its terminology and the kind of answer it asks for -- not by its topic or language.
+Choose the general profile unless the question clearly shows the signs of another profile.

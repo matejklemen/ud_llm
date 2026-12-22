@@ -1,0 +1,26 @@
+{
+    "default": "general",
+    "min_confidence": 0.6,
+    "profiles": [
+        {
+            "name": "general",
+            "label": "General user",
+            "description": "Asks in everyday language, perhaps with common school-grammar terms (noun, verb, subject, past tense), and expects an explained answer. The usual case: choose it whenever the question does not clearly fit another profile."
+        },
+        {
+            "name": "linguist",
+            "label": "Linguist",
+            "description": "Uses linguistic jargon or specialist terminology: e.g. Universal Dependencies relations or features (nsubj, obl, Case=Gen), typological or theoretical terms (pro-drop, differential object marking, clitic doubling, information structure, alignment), or asks about corpora, treebanks, annotation or frequencies in a technical way."
+        },
+        {
+            "name": "literal",
+            "label": "Literal user",
+            "description": "Explicitly asks for a minimal answer: just yes or no, a number, a single fact or rule, or says things like 'briefly', 'short answer', 'just tell me', 'in one sentence', 'no explanation needed'."
+        },
+        {
+            "name": "prvotnipromptkaja",
+            "label": "General user (prvotni prompt, Kaja, april 2026)",
+            "description": "Synthetic profile for manual use only - do not detect this."
+        }
+    ]
+}
