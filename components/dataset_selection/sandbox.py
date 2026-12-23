@@ -82,6 +82,7 @@ def run_selection_code(
         try:
             proc = subprocess.run(
                 [python_executable or sys.executable, "-I", paths["harness.py"], paths["metadata.json"], paths["code.py"]],
+                stdin=subprocess.DEVNULL,  # an inherited pipe can make Python hang at startup on Windows
                 capture_output=True, text=True, timeout=timeout_seconds, cwd=tmp,
             )
         except subprocess.TimeoutExpired:

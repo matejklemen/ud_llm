@@ -127,6 +127,7 @@ def run_plotting_code(
         try:
             proc = subprocess.run(
                 [python_executable or sys.executable, harness_path, payload_path, code_path],
+                stdin=subprocess.DEVNULL,  # an inherited pipe can make Python hang at startup on Windows
                 capture_output=True, text=True, timeout=timeout_seconds, cwd=output_dir, env=env,
             )
         except subprocess.TimeoutExpired:

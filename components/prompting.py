@@ -250,7 +250,7 @@ class PromptSpec:
             )
         path = self.override_file
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{self.name}.", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text.rstrip("\n") + "\n")
         os.replace(tmp, path)  # readers never see a half-written file
