@@ -38,20 +38,25 @@ class OpenAIEmbedder:
         *,
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
+        timeout: float = 60.0,
     ) -> None:
         self.model = model
         self.batch_size = batch_size
         self.base_url = base_url
+        self.timeout = timeout  # seconds per attempt; the client's default is 10 minutes
         # Local servers usually ignore the key, but the OpenAI client requires one.
         self.api_key = api_key or (None if base_url is None else os.environ.get("OPENAI_API_KEY", "not-needed"))
         self._client: Optional[OpenAI] = None
 
     def embed(self, texts: List[str]) -> List[List[float]]:
         if self._client is None:
-            self._client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+            self._client = OpenAI(base_url=self.base_url, api_key=self.api_key, timeout=self.timeout)
         vectors: List[List[float]] = []
         for i in range(0, len(texts), self.batch_size):
-            resp = self._client.embeddings.create(model=self.model, input=texts[i : i + self.batch_size])
+            # "float": plain numbers. The client's own default (base64) loads numpy just to decode them.
+            resp = self._client.embeddings.create(
+                model=self.model, input=texts[i : i + self.batch_size], encoding_format="float"
+            )
             vectors.extend(d.embedding for d in resp.data)
         return vectors
 

@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -62,12 +63,42 @@ def work(folder: Path) -> None:
         print(question)
 
 
+def wait_until_closed(pipe: int) -> None:
+    """Return when the other end of ``pipe`` has been closed.
+
+    On Windows this looks at the pipe once a second instead of waiting in a read: while a
+    read is waiting, whatever else touches the pipe freezes, and libraries that are loaded
+    meanwhile (e.g. numpy) may do so."""
+    if os.name != "nt":
+        os.read(pipe, 1)
+        return
+    import _winapi
+    import msvcrt
+
+    handle = msvcrt.get_osfhandle(pipe)
+    while True:
+        try:
+            _winapi.PeekNamedPipe(handle, 0)  # returns at once; fails when the pipe is closed
+        except OSError:
+            return
+        time.sleep(1)
+
+
 def stop_with_the_server() -> None:
     """End this process when the server ends, however that happens, so that no forgotten
     experiment keeps calling a paid model. The server holds the other end of our standard
-    input; reading from it returns only when the server is gone."""
+    input (a pipe that nothing is ever written to), which closes when the server is gone.
+
+    The programs that steps start (e.g. to select treebanks) must not get this pipe as their
+    own input: on Windows, Python hangs while starting if its input is a pipe that is being
+    read elsewhere (https://bugs.python.org/issue34780). So it is moved away first."""
+    pipe = os.dup(0)  # a copy that other programs do not inherit
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+
     def watch() -> None:
-        os.read(0, 1)
+        wait_until_closed(pipe)
         os._exit(1)
 
     threading.Thread(target=watch, daemon=True).start()
